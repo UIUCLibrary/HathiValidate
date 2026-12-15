@@ -89,10 +89,12 @@ def testWindowsPackage(architecture, pythonVersion, packageType){
                             attempt += 1
                             try{
                                 timeout(10){
-                                    bat(
-                                        label: 'Testing with tox',
-                                        script: ".\\venv\\Scripts\\uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
-                                    )
+                                    withEnv([(attempt == 1) ? 'UV_OFFLINE=1' : 'UV_OFFLINE=0']){
+                                        bat(
+                                            label: "Testing with tox: ${(attempt == 1) ? 'Offline' : 'Online'}",
+                                            script: ".\\venv\\Scripts\\uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
+                                        )
+                                    }
                                 }
                             } catch (e){
                                 if(attempt < MAX_ATTEMPTS){
@@ -138,10 +140,12 @@ def testMacOSPackage(architecture, pythonVersion, packageType){
                     retry(MAX_ATTEMPTS){
                         attempt += 1
                         try{
-                            sh(
-                                label: 'Testing with tox',
-                                script: "./venv/bin/uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
-                            )
+                            withEnv([(attempt == 1) ? 'UV_OFFLINE=1' : 'UV_OFFLINE=0']){
+                                sh(
+                                    label: "Testing with tox: ${(attempt == 1) ? 'Offline' : 'Online'}",
+                                    script: "./venv/bin/uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
+                                )
+                            }
                         } catch (e){
                             if(attempt < MAX_ATTEMPTS){
                                 cleanWs(
@@ -192,10 +196,12 @@ def testLinuxPackage(architecture, pythonVersion, packageType){
                         retry(MAX_ATTEMPTS){
                             attempt += 1
                             try{
-                                sh(
-                                    label: 'Testing with tox',
-                                    script: "uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
-                                )
+                                withEnv([(attempt == 1) ? 'UV_OFFLINE=1' : 'UV_OFFLINE=0']){
+                                    sh(
+                                        label: "Testing with tox: ${(attempt == 1) ? 'Offline' : 'Online'}",
+                                        script: "uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
+                                    )
+                                }
                             } catch (e){
                                 if(attempt < MAX_ATTEMPTS){
                                     cleanWs(
