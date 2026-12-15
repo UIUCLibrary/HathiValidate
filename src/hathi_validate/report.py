@@ -1,10 +1,11 @@
 """Report generations tools."""
 
 import abc
-from typing import Iterator, IO, List, Generator
 import itertools
-import sys
 import logging
+import sys
+from collections.abc import Generator, Iterator
+from typing import IO
 
 from hathi_validate import result
 
@@ -25,7 +26,7 @@ def _split_text_line_by_words(
                 yield "".join(chunk)
             continue
         # otherwise split it up
-        potential_line = "{} {}".format(line, word).strip()
+        potential_line = f"{line} {word}".strip()
         if len(potential_line) > max_len:
             words.insert(0, word)
             yield line
@@ -52,15 +53,16 @@ def make_point(message: str, width: int) -> Iterator[str]:
             enumerate(_split_text_line_by_words(message, width - len(bullet))):
 
         if i == 0:
-            yield "{}{}".format(bullet, line)
+            yield f"{bullet}{line}"
         else:
-            yield "{}{}".format(" " * len(bullet), line)
+            prefix = " " * len(bullet)
+            yield f"{prefix}{line}"
 
 
 class ReportStringBuilder:
     """Builder for creating a string report."""
 
-    def __init__(self, results: List[result.Result]) -> None:
+    def __init__(self, results: list[result.Result]) -> None:
         """Create a new String ReportStringBuilder object.
 
         Args:
@@ -128,11 +130,11 @@ class ReportStringBuilder:
                 )
             warning_groups.append(warning_message)
 
-        return "\n{}\n".format(group_spacer).join(warning_groups)
+        return f"\n{group_spacer}\n".join(warning_groups)
 
     @staticmethod
     def build_warning_message(group_name: str,
-                              source_group: List[result.Result],
+                              source_group: list[result.Result],
                               report_width: int) -> str:
         """Build the warning message for each result provided.
 
@@ -148,14 +150,12 @@ class ReportStringBuilder:
         """
         msg_list = []
         for msg in source_group:
-            # if width > 0:
-            for line in make_point(msg.message, report_width):
-                msg_list.append(line)
+            msg_list += list(make_point(msg.message, report_width))
         group_warnings = "\n".join(msg_list)
-        return "{}\n\n{}\n".format(group_name, group_warnings)
+        return f"{group_name}\n\n{group_warnings}\n"
 
 
-def get_report_as_str(results: List[result.Result], width: int = 0) -> str:
+def get_report_as_str(results: list[result.Result], width: int = 0) -> str:
     """Generate a new report string from the results given.
 
     Args:
@@ -218,7 +218,7 @@ class ConsoleReporter(AbsReporter):
             report:
 
         """
-        print("\n\n{}".format(report), file=self.file)
+        print(f"\n\n{report}", file=self.file)
 
 
 class FileOutputReporter(AbsReporter):
@@ -241,7 +241,7 @@ class FileOutputReporter(AbsReporter):
 
         """
         with open(self.filename, "w", encoding="utf8") as write_file:
-            write_file.write("{}\n".format(report))
+            write_file.write(f"{report}\n")
 
 
 class LogReporter(AbsReporter):
@@ -263,4 +263,4 @@ class LogReporter(AbsReporter):
             report: message to report
 
         """
-        self.logger.info("\n{}".format(report))
+        self.logger.info(f"\n{report}")

@@ -2,8 +2,6 @@
 
 import collections
 import os
-import typing
-from typing import Set, List
 
 PackageManifest = \
     collections.namedtuple("PackageManifest", ("source", "item_types"))
@@ -14,9 +12,9 @@ class PackageManifestDirector:
 
     def __init__(self) -> None:
         """Create new PackageManifestDirector object."""
-        self._packages: typing.List["PackageManifestBuilder"] = []
+        self._packages: list[PackageManifestBuilder] = []
 
-    def build_manifest(self) -> typing.List["PackageManifestBuilder"]:
+    def build_manifest(self) -> list["PackageManifestBuilder"]:
         """Construct a manifest."""
         return self._packages
 
@@ -41,7 +39,7 @@ class PackageManifestBuilder:
         Args:
             source:
         """
-        self._files: typing.Dict[str, Set[str]] = collections.defaultdict(set)
+        self._files: dict[str, set[str]] = collections.defaultdict(set)
         self.source = source
 
     def add_file(self, file: str) -> None:
@@ -56,12 +54,12 @@ class PackageManifestBuilder:
         self._files[ext].add(file)
 
     @property
-    def files(self) -> typing.Dict[str, Set[str]]:
+    def files(self) -> dict[str, set[str]]:
         """Files located inside the package."""
         return dict(self._files)
 
 
-def get_report_as_str(manifest: List[PackageManifestBuilder],
+def get_report_as_str(manifest: list[PackageManifestBuilder],
                       width: int) -> str:
     """Convert the manifest object into a report string."""
     line_sep = "=" * width

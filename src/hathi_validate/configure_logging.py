@@ -2,12 +2,11 @@
 
 import logging
 import sys
-from typing import Optional
 
 
 def configure_logger(
         debug_mode: bool = False,
-        log_file: Optional[str] = None
+        log_file: str | None = None
 ) -> logging.Logger:
     """Configure the logger.
 

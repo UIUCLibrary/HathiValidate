@@ -1,9 +1,8 @@
 """Results of validations."""
 
 import abc
-import typing
-from typing import Optional, List
-import collections.abc
+from collections.abc import Iterable, Iterator
+from typing import Self
 
 
 class Result:
@@ -19,32 +18,32 @@ class Result:
 
         """
         self.result_type: str = result_type
-        self.source: Optional[str] = None
+        self.source: str | None = None
         self.message: str = ""
 
     def __str__(self) -> str:
         """Get validation string."""
         if self.source:
-            message = '{}: "{}"'.format(self.source, self.message)
+            message = f'{self.source}: "{self.message}"'
         else:
-            message = '"{}"'.format(self.message)
-        return "{}[{}]{}".format(Result.__name__, self.result_type, message)
+            message = f'"{self.message}"'
+        return f"{Result.__name__}[{self.result_type}]{message}"
 
 
-class ResultSummary(collections.abc.Iterable):  # type: ignore
+class ResultSummary(Iterable):  # type: ignore
     """Result summary."""
 
     def __init__(self) -> None:
         """Create a new ResultSummary object."""
-        self.results: List[Result] = []
-        self.source: Optional[str] = None
+        self.results: list[Result] = []
+        self.source: str | None = None
 
-    def __iadd__(self, other: Result) -> "ResultSummary":
+    def __iadd__(self, other: Result) -> Self:
         """Add a result to the summary."""
         self.results.append(other)
         return self
 
-    def __iter__(self) -> typing.Iterator[Result]:
+    def __iter__(self) -> Iterator[Result]:
         """Iterate of the results."""
         return self.results.__iter__()
 
@@ -92,8 +91,8 @@ class ResultSummaryBuilder(AbsResultBuilder):
 
     def __init__(self) -> None:
         """Create a new ResultSummaryBuilder object."""
-        self.summary: Optional[ResultSummary] = None
-        self.source: Optional[str] = None
+        self.summary: ResultSummary | None = None
+        self.source: str | None = None
 
     def create_new_summary(self) -> None:
         """Generate and return a summary."""
