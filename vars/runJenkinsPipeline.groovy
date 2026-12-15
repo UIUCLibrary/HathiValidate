@@ -132,6 +132,7 @@ def testMacOSPackage(architecture, pythonVersion, packageType){
                 sh """python3 -m venv venv
                      ./venv/bin/pip install --disable-pip-version-check uv
                    """
+                sh "./venv/bin/uv python find cpython-${pythonVersion} --quiet 2>/dev/null || ./venv/bin/uv python install cpython-${pythonVersion}"
                 findFiles(glob: packageType == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz').each{
                     def attempt = 0
                     retry(MAX_ATTEMPTS){
@@ -184,7 +185,8 @@ def testLinuxPackage(architecture, pythonVersion, packageType){
                     "UV_CONFIG_FILE=${createUnixUvConfig()}",
                 ]){
                     def MAX_ATTEMPTS = 3
-                    sh "uv python install cpython-${pythonVersion}"
+
+                    sh "uv python find cpython-${pythonVersion} --quiet 2>/dev/null || uv python install cpython-${pythonVersion}"
                     findFiles(glob: packageType == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz').each{
                         def attempt = 0
                         retry(MAX_ATTEMPTS){
@@ -621,7 +623,7 @@ def call(){
                                                                                 try{
                                                                                     timeout(15){
                                                                                         sh( label: 'Running Tox',
-                                                                                            script: """uv python install cpython-${version}
+                                                                                            script: """uv python find cpython-${version} --quiet 2>/dev/null || uv python install cpython-${version}
                                                                                                        uv run -p ${version} --frozen --only-group=tox-uv tox run --runner uv-venv-lock-runner -e ${toxEnv}
                                                                                                     """
                                                                                             )
@@ -718,7 +720,7 @@ def call(){
                                                                                 try{
                                                                                     timeout(15){
                                                                                         bat(label: 'Running Tox',
-                                                                                            script: """venv\\Scripts\\uv python install cpython-${version}
+                                                                                            script: """venv\\Scripts\\uv python find cpython-${version} --quiet 2>nul || venv\\Scripts\\uv python install cpython-${version}
                                                                                                        venv\\Scripts\\uv run -p ${version} --frozen --only-group=tox-uv tox run --runner uv-venv-lock-runner -e ${toxEnv}
                                                                                                     """
                                                                                         )
