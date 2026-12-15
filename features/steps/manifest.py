@@ -56,7 +56,7 @@ def step_impl(context):
     assert lines[2] == "=" * 80
 
 
-@step("the manifest report should state package path contains 2 \.txt , 2 \.jp2, and 2 \.xml files")
+@step(r"the manifest report should state package path contains 2 \.txt , 2 \.jp2, and 2 \.xml files")
 def step_impl(context):
     """
     Args:
