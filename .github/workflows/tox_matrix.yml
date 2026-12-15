@@ -41,7 +41,7 @@ jobs:
       - name: Install requirements
         run: |
           pip install uv
-      - name: Run tox
+      - name: "Run tox: ${{ matrix.tox-environment }}"
         env:
           TOXENV: ${{ matrix.tox-environment }}
         run: uv run --only-group tox-uv tox run --runner uv-venv-lock-runner -e ${{matrix.tox-environment}}

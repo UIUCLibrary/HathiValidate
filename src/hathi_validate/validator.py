@@ -2,14 +2,10 @@
 
 import abc
 import logging
-import typing
-
 import os
-
 import re
 
-from . import result
-from . import process
+from hathi_validate import process, result
 
 
 class AbsValidator(metaclass=abc.ABCMeta):
@@ -17,7 +13,7 @@ class AbsValidator(metaclass=abc.ABCMeta):
 
     def __init__(self) -> None:
         """Create new absValidator object."""
-        self.results: typing.List[result.Result] = []
+        self.results: list[result.Result] = []
 
     @abc.abstractmethod
     def validate(self) -> None:
@@ -83,7 +79,7 @@ class ValidateComponents(AbsValidator):
 
         if not found_files:
             raise FileNotFoundError(
-                "No files found with regex {}".format(self.component_regex)
+                f"No files found with regex {self.component_regex}"
             )
 
         for component in sorted(components):
@@ -95,7 +91,7 @@ class ValidateComponents(AbsValidator):
 
                 if not os.path.exists(component_file_path):
                     report_builder.add_error(
-                        "Missing {}".format(component_file_name)
+                        f"Missing {component_file_name}"
                     )
 
                     logger.info("Missing %s", component_file_name)

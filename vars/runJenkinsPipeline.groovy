@@ -55,6 +55,180 @@ def getConfig(){
     }
 }
 
+def testWindowsPackage(architecture, pythonVersion, packageType){
+    node("windows && ${architecture} && docker"){
+        try{
+            checkout scm
+            unstash 'PYTHON_PACKAGES'
+            docker.image('python').inside(
+                "--label=purpose=ci --label \"JOB_NAME=\$JOB_NAME\" --label \"absoluteUrl=${currentBuild.absoluteUrl}\" --label \"BUILD_NUMBER=${currentBuild.number}\""
+                + ' --mount type=volume,source=uv_python_cache_dir,target=C:\\Users\\ContainerUser\\Documents\\cache\\uvpython'
+                + ' --mount type=volume,source=pipcache,target=C:\\Users\\ContainerUser\\Documents\\cache\\pipcache'
+                + ' --mount type=volume,source=uv_cache_dir,target=C:\\Users\\ContainerUser\\Documents\\cache\\uvcache'
+            ){
+                withEnv([
+                    'PIP_CACHE_DIR=C:\\Users\\ContainerUser\\Documents\\cache\\pipcache',
+                    'UV_TOOL_DIR=C:\\Users\\ContainerUser\\Documents\\uvtools',
+                    'UV_PYTHON_CACHE_DIR=C:\\Users\\ContainerUser\\Documents\\cache\\uvpython',
+                    'UV_CACHE_DIR=C:\\Users\\ContainerUser\\Documents\\cache\\uvcache',
+                    "UV_CONFIG_FILE=${createWindowUVConfig()}",
+                    "TOX_UV_PATH=${WORKSPACE}\\venv\\Scripts\\uv.exe"
+                ]){
+                    bat(
+                        label: 'Installing uv',
+                        script: """python -m venv venv
+                                   .\\venv\\Scripts\\pip install --disable-pip-version-check uv
+                                   .\\venv\\Scripts\\uv python update-shell
+                        """
+                    )
+                    bat(label: 'Installing required Python version if not already installed', script: ".\\venv\\Scripts\\uv python find cpython-${pythonVersion} --quiet 2>nul || .\\venv\\Scripts\\uv python install cpython-${pythonVersion}")
+                    findFiles(glob: packageType == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz').each{
+                        def MAX_ATTEMPTS = 3
+                        def attempt = 0
+                        retry(MAX_ATTEMPTS){
+                            attempt += 1
+                            try{
+                                timeout(10){
+                                    withEnv([(attempt == 1) ? 'UV_OFFLINE=1' : 'UV_OFFLINE=0']){
+                                        bat(
+                                            label: "Testing with tox: ${(attempt == 1) ? 'Offline' : 'Online'}",
+                                            script: ".\\venv\\Scripts\\uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
+                                        )
+                                    }
+                                }
+                            } catch (e){
+                                if(attempt < MAX_ATTEMPTS){
+                                    cleanWs(
+                                        deleteDirs: true,
+                                        patterns: [
+                                            [pattern: '.tox/', type: 'INCLUDE'],
+                                            [pattern: '**/__pycache__/', type: 'INCLUDE'],
+                                        ]
+                                    )
+                                    sleep 5
+                                }
+                                throw e
+                            }
+                        }
+                    }
+                }
+            }
+        } finally{
+            if(fileExists('.git')){
+                bat "${tool(name: 'Default', type: 'git')} clean -dfx"
+            }
+        }
+    }
+}
+
+def testMacOSPackage(architecture, pythonVersion, packageType){
+    node("macos && ${architecture}"){
+        try{
+            checkout scm
+            unstash 'PYTHON_PACKAGES'
+            withEnv([
+                "UV_CONFIG_FILE=${createUnixUvConfig()}",
+                "TOX_UV_PATH=${WORKSPACE}/venv/bin/uv"
+            ]){
+                def MAX_ATTEMPTS = 3
+                sh """python3 -m venv venv
+                     ./venv/bin/pip install --disable-pip-version-check uv
+                   """
+                sh "./venv/bin/uv python find cpython-${pythonVersion} --quiet 2>/dev/null || ./venv/bin/uv python install cpython-${pythonVersion}"
+                findFiles(glob: packageType == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz').each{
+                    def attempt = 0
+                    retry(MAX_ATTEMPTS){
+                        attempt += 1
+                        try{
+                            withEnv([(attempt == 1) ? 'UV_OFFLINE=1' : 'UV_OFFLINE=0']){
+                                sh(
+                                    label: "Testing with tox: ${(attempt == 1) ? 'Offline' : 'Online'}",
+                                    script: "./venv/bin/uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
+                                )
+                            }
+                        } catch (e){
+                            if(attempt < MAX_ATTEMPTS){
+                                cleanWs(
+                                    deleteDirs: true,
+                                    patterns: [
+                                        [pattern: '.tox/', type: 'INCLUDE'],
+                                        [pattern: '**/__pycache__/', type: 'INCLUDE'],
+                                    ]
+                                )
+                                sleep 5
+                            }
+                            throw e
+                        }
+                    }
+                }
+            }
+        } finally{
+            if(fileExists('.git')){
+                sh "${tool(name: 'Default', type: 'git')} clean -dfx"
+            }
+        }
+    }
+}
+
+def testLinuxPackage(architecture, pythonVersion, packageType){
+    node("linux && ${architecture} && docker"){
+        checkout scm
+        try{
+            unstash 'PYTHON_PACKAGES'
+            docker.image('ghcr.io/astral-sh/uv:debian')
+                .inside("--label=purpose=ci --label \"JOB_NAME=\$JOB_NAME\" --label \"absoluteUrl=${currentBuild.absoluteUrl}\" --label \"BUILD_NUMBER=${currentBuild.number}\""
+                        + ' --mount source=python-tmp-hathivalidate,target=/tmp '
+                        + '--tmpfs /.local/share:exec --tmpfs /.local/bin:exec '
+                        + '--tmpfs /ci_tmp:exec -e TOX_WORK_DIR=/ci_tmp/tox -e UV_PROJECT_ENVIRONMENT=/ci_tmp/venv'
+            ){
+                withEnv([
+                    'PIP_CACHE_DIR=/tmp/pipcache',
+                    'UV_TOOL_DIR=/tmp/uvtools',
+                    'UV_PYTHON_CACHE_DIR=/tmp/uvpython',
+                    'UV_CACHE_DIR=/tmp/uvcache',
+                    "UV_CONFIG_FILE=${createUnixUvConfig()}",
+                ]){
+                    def MAX_ATTEMPTS = 3
+
+                    sh "uv python find cpython-${pythonVersion} --quiet 2>/dev/null || uv python install cpython-${pythonVersion}"
+                    findFiles(glob: packageType == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz').each{
+                        def attempt = 0
+                        retry(MAX_ATTEMPTS){
+                            attempt += 1
+                            try{
+                                withEnv([(attempt == 1) ? 'UV_OFFLINE=1' : 'UV_OFFLINE=0']){
+                                    sh(
+                                        label: "Testing with tox: ${(attempt == 1) ? 'Offline' : 'Online'}",
+                                        script: "uv run -p ${pythonVersion} --frozen --only-group=tox-uv tox --installpkg ${it.path} -e py${pythonVersion.replace('.', '')}"
+                                    )
+                                }
+                            } catch (e){
+                                if(attempt < MAX_ATTEMPTS){
+                                    cleanWs(
+                                        deleteDirs: true,
+                                        patterns: [
+                                            [pattern: '.tox/', type: 'INCLUDE'],
+                                            [pattern: '**/__pycache__/', type: 'INCLUDE'],
+                                        ]
+                                    )
+                                    sleep 5
+                                }
+                                throw e
+                            }
+                        }
+                    }
+                }
+            }
+        } finally{
+            if(fileExists('.git')){
+                sh "${tool(name: 'Default', type: 'git')} clean -dfx"
+            }
+        }
+    }
+}
+
+
+
 def call(){
     library(
         identifier: 'JenkinsPythonHelperLibrary@2024.12.0',
@@ -87,7 +261,6 @@ def call(){
             booleanParam(name: 'TEST_PACKAGES', defaultValue: true, description: 'Build Python packages')
             credentials(name: 'SONARCLOUD_TOKEN', credentialType: 'org.jenkinsci.plugins.plaincredentials.impl.StringCredentialsImpl', defaultValue: 'sonarcloud_token', required: false)
             booleanParam(name: 'DEPLOY_PYPI', defaultValue: false, description: 'Deploy to pypi')
-            booleanParam(name: 'DEPLOY_HATHI_TOOL_BETA', defaultValue: false, description: 'Deploy standalone to \\\\storage.library.illinois.edu\\HathiTrust\\Tools\\beta\\')
             booleanParam(name: 'DEPLOY_DOCS', defaultValue: false, description: 'Update online documentation')
         }
         stages {
@@ -455,7 +628,7 @@ def call(){
                                                                                 try{
                                                                                     timeout(15){
                                                                                         sh( label: 'Running Tox',
-                                                                                            script: """uv python install cpython-${version}
+                                                                                            script: """uv python find cpython-${version} --quiet 2>/dev/null || uv python install cpython-${version}
                                                                                                        uv run -p ${version} --frozen --only-group=tox-uv tox run --runner uv-venv-lock-runner -e ${toxEnv}
                                                                                                     """
                                                                                             )
@@ -546,13 +719,13 @@ def call(){
                                                                                 "--mount type=volume,source=uv_cache_dir,target=${env.UV_CACHE_DIR}"
                                                                             ){
                                                                             bat(label: 'Install uv',
-                                                                                script: 'python -m venv venv && venv\\Scripts\\pip install --disable-pip-version-check uv'
+                                                                                script: 'python -m venv venv && venv\\Scripts\\pip install --disable-pip-version-check uv && venv\\Scripts\\uv python update-shell'
                                                                             )
                                                                             retry(3){
                                                                                 try{
                                                                                     timeout(15){
                                                                                         bat(label: 'Running Tox',
-                                                                                            script: """venv\\Scripts\\uv python install cpython-${version}
+                                                                                            script: """venv\\Scripts\\uv python find cpython-${version} --quiet 2>nul || venv\\Scripts\\uv python install cpython-${version}
                                                                                                        venv\\Scripts\\uv run -p ${version} --frozen --only-group=tox-uv tox run --runner uv-venv-lock-runner -e ${toxEnv}
                                                                                                     """
                                                                                         )
@@ -665,100 +838,19 @@ def call(){
                                 when: {entry -> "INCLUDE_${entry.OS}-${entry.ARCHITECTURE}".toUpperCase() && params["INCLUDE_${entry.OS}-${entry.ARCHITECTURE}".toUpperCase()]},
                                 stages: [
                                     { entry ->
-                                        stage('Test Package') {
-                                            retry(3){
-                                                node("${entry.OS} && ${entry.ARCHITECTURE} ${['linux', 'windows'].contains(entry.OS) ? '&& docker': ''}"){
-                                                    try{
-                                                        checkout scm
-                                                        unstash 'PYTHON_PACKAGES'
-                                                        if(['linux', 'windows'].contains(entry.OS) && params.containsKey("INCLUDE_${entry.OS}-${entry.ARCHITECTURE}".toUpperCase()) && params["INCLUDE_${entry.OS}-${entry.ARCHITECTURE}".toUpperCase()]){
-                                                            docker.image(isUnix() ? 'ghcr.io/astral-sh/uv:debian': 'python')
-                                                                .inside("--label=purpose=ci --label \"JOB_NAME=\$JOB_NAME\" --label \"absoluteUrl=${currentBuild.absoluteUrl}\" --label \"BUILD_NUMBER=${currentBuild.number}\" " +
-                                                                    (
-                                                                        isUnix() ?
-                                                                            '--mount source=python-tmp-hathivalidate,target=/tmp '
-                                                                            + '--tmpfs /.local/share:exec --tmpfs /.local/bin:exec '
-                                                                            + '--tmpfs /ci_tmp:exec -e TOX_WORK_DIR=/ci_tmp/tox -e UV_PROJECT_ENVIRONMENT=/ci_tmp/venv'
-                                                                        :
-                                                                            '--mount type=volume,source=uv_python_cache_dir,target=C:\\Users\\ContainerUser\\Documents\\cache\\uvpython'
-                                                                            + ' --mount type=volume,source=pipcache,target=C:\\Users\\ContainerUser\\Documents\\cache\\pipcache'
-                                                                            + ' --mount type=volume,source=uv_cache_dir,target=C:\\Users\\ContainerUser\\Documents\\cache\\uvcache'
-                                                                    )
-                                                                ){
-                                                                 if(isUnix()){
-                                                                    withEnv([
-                                                                        'PIP_CACHE_DIR=/tmp/pipcache',
-                                                                        'UV_TOOL_DIR=/tmp/uvtools',
-                                                                        'UV_PYTHON_CACHE_DIR=/tmp/uvpython',
-                                                                        'UV_CACHE_DIR=/tmp/uvcache',
-                                                                        "UV_CONFIG_FILE=${createUnixUvConfig()}",
-                                                                    ]){
-                                                                         sh(
-                                                                            label: 'Testing with tox',
-                                                                            script: """uv python install cpython-${entry.PYTHON_VERSION}
-                                                                                       uv run -p ${entry.PYTHON_VERSION} --frozen --only-group=tox-uv tox --installpkg ${findFiles(glob: entry.PACKAGE_TYPE == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz')[0].path} -e py${entry.PYTHON_VERSION.replace('.', '')}
-                                                                                    """
-                                                                        )
-                                                                    }
-                                                                 } else {
-                                                                    withEnv([
-                                                                        'PIP_CACHE_DIR=C:\\Users\\ContainerUser\\Documents\\cache\\pipcache',
-                                                                        'UV_TOOL_DIR=C:\\Users\\ContainerUser\\Documents\\uvtools',
-                                                                        'UV_PYTHON_CACHE_DIR=C:\\Users\\ContainerUser\\Documents\\cache\\uvpython',
-                                                                        'UV_CACHE_DIR=C:\\Users\\ContainerUser\\Documents\\cache\\uvcache',
-                                                                        "UV_CONFIG_FILE=${createWindowUVConfig()}",
-                                                                        "TOX_UV_PATH=${WORKSPACE}\\venv\\Scripts\\uv.exe"
-                                                                    ]){
-                                                                        timeout(10){
-                                                                            bat(
-                                                                                label: 'Testing with tox',
-                                                                                script: """python -m venv venv
-                                                                                           .\\venv\\Scripts\\pip install --disable-pip-version-check uv
-                                                                                           .\\venv\\Scripts\\uv python install cpython-${entry.PYTHON_VERSION}
-                                                                                           .\\venv\\Scripts\\uv run -p ${entry.PYTHON_VERSION} --frozen --only-group=tox-uv tox --installpkg ${findFiles(glob: entry.PACKAGE_TYPE == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz')[0].path} -e py${entry.PYTHON_VERSION.replace('.', '')}
-                                                                                        """
-                                                                            )
-                                                                        }
-                                                                    }
-                                                                 }
-                                                            }
-                                                        } else {
-                                                            if(isUnix()){
-                                                                withEnv([
-                                                                    "UV_CONFIG_FILE=${createUnixUvConfig()}",
-                                                                    "TOX_UV_PATH=${WORKSPACE}/venv/bin/uv"
-                                                                ]){
-                                                                    sh(
-                                                                        label: 'Testing with tox',
-                                                                        script: """python3 -m venv venv
-                                                                                   ./venv/bin/pip install --disable-pip-version-check uv
-                                                                                   ./venv/bin/uv run -p ${entry.PYTHON_VERSION} --frozen --only-group=tox-uv tox --installpkg ${findFiles(glob: entry.PACKAGE_TYPE == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz')[0].path} -e py${entry.PYTHON_VERSION.replace('.', '')}
-                                                                                """
-                                                                    )
-                                                                }
-                                                            } else {
-                                                                withEnv(["UV_CONFIG_FILE=${createWindowUVConfig()}"]){
-                                                                    bat(
-                                                                        label: 'Testing with tox',
-                                                                        script: """python -m venv venv
-                                                                                   .\\venv\\Scripts\\pip install --disable-pip-version-check uv
-                                                                                   .\\venv\\Scripts\\uv python install cpython-${entry.PYTHON_VERSION}
-                                                                                   .\\venv\\Scripts\\uv run -p ${entry.PYTHON_VERSION} --frozen --only-group=tox-uv tox --installpkg ${findFiles(glob: entry.PACKAGE_TYPE == 'wheel' ? 'dist/*.whl' : 'dist/*.tar.gz')[0].path} -e py${entry.PYTHON_VERSION.replace('.', '')}
-                                                                                """
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                    } finally{
-                                                        if(fileExists('.git')){
-                                                            if(isUnix()){
-                                                                sh "${tool(name: 'Default', type: 'git')} clean -dfx"
-                                                            } else {
-                                                                bat "${tool(name: 'Default', type: 'git')} clean -dfx"
-                                                            }
-                                                        }
-                                                    }
-                                                }
+                                        stage("Test ${entry.PACKAGE_TYPE} Package") {
+                                            switch(entry.OS){
+                                                case 'linux':
+                                                    testLinuxPackage(entry.ARCHITECTURE, entry.PYTHON_VERSION, entry.PACKAGE_TYPE)
+                                                    break
+                                                case 'macos':
+                                                    testMacOSPackage(entry.ARCHITECTURE, entry.PYTHON_VERSION, entry.PACKAGE_TYPE)
+                                                    break
+                                                case 'windows':
+                                                    testWindowsPackage(entry.ARCHITECTURE, entry.PYTHON_VERSION, entry.PACKAGE_TYPE)
+                                                    break
+                                                default:
+                                                    error("Unsupported OS: ${entry.OS}")
                                             }
                                         }
                                     }

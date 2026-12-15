@@ -22,7 +22,6 @@ maintainers = [
 description = "Replacement for older scripts for validating Hathi Trust Packages"
 classifiers = [
     "Development Status :: 4 - Beta",
-    "Programming Language :: Python :: 3.10",
 ]
 [project.urls]
 Documentation = "https://www.library.illinois.edu/dccdocs/hathi_validate"

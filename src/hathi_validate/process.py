@@ -1,23 +1,26 @@
 """Process that validations."""
 
+from __future__ import annotations
+
 import abc
 import datetime
 import hashlib
+import itertools
 import logging
 import os
-import itertools
-import typing
 import re
-from typing import Tuple, Iterator, List, Dict, Any, Generator, Optional
+from collections.abc import Generator, Iterator
+from importlib.resources import as_file, files
+from typing import Any, TYPE_CHECKING
+
 import yaml
 from lxml import etree
-
-from importlib.resources import files, as_file
 
 import hathi_validate
 from hathi_validate import result
 from hathi_validate import xsd as hathi_xsd
-from . import validator
+if TYPE_CHECKING:
+    from hathi_validate import validator
 
 DIRECTORY_REGEX = \
     r"^\d+(p\d+(_\d+)?)?(v\d+(_\d+)?)?(i\d+(_\d+)?)?(m\d+(_\d+)?)?$"
@@ -54,7 +57,7 @@ def find_missing_files(path: str) -> result.ResultSummary:
 
     for file in expected_files:
         if not os.path.exists(os.path.join(path, file)):
-            summery_builder.add_error("Missing file: {}".format(file))
+            summery_builder.add_error(f"Missing file: {file}")
     return summery_builder.construct()
 
 
@@ -71,14 +74,12 @@ def find_extra_subdirectory(path: str) -> result.ResultSummary:
     for item in os.scandir(path):
         if item.is_dir():
 
-            summary_builder.add_error(
-                "Extra subdirectory {}".format(item.name)
-            )
+            summary_builder.add_error(f"Extra subdirectory {item.name}")
 
     return summary_builder.construct()
 
 
-def parse_checksum(line: str) -> Tuple[str, str]:
+def parse_checksum(line: str) -> tuple[str, str]:
     """Parse a line for checksum data.
 
     Args:
@@ -169,9 +170,9 @@ def find_failing_checksums(path: str, report: str) -> result.ResultSummary:
     return report_builder.construct()
 
 
-def extracts_checksums(report: str) -> Iterator[Tuple[str, str]]:
+def extracts_checksums(report: str) -> Iterator[tuple[str, str]]:
     """Iterate over checksum hash values from a checksum report."""
-    with open(report, "r") as file_read:
+    with open(report, "r", encoding="utf-8") as file_read:
         for line in file_read:
             md5, filename = parse_checksum(line)
             yield md5, filename
@@ -205,20 +206,20 @@ def find_errors_marc(filename: str) -> result.ResultSummary:
     except FileNotFoundError:
         summary_builder.add_error("File missing")
     except etree.XMLSyntaxError as error:
-        summary_builder.add_error("Syntax error: {}".format(error))
+        summary_builder.add_error(f"Syntax error: {error}")
     return summary_builder.construct()
 
 
-def parse_yaml(filename: str) -> Dict[str, Any]:
+def parse_yaml(filename: str) -> dict[str, Any]:
     """Parse a YAML file."""
-    with open(filename, "r") as file_handle:
+    with open(filename, "r", encoding="utf-8") as file_handle:
         return yaml.load(file_handle, Loader=yaml.SafeLoader)
 
 
 class AbsErrorLocator(abc.ABC):
     """Abstract base class for error locators."""
 
-    def __init__(self, metadata: Dict[str, Any]) -> None:
+    def __init__(self, metadata: dict[str, Any]) -> None:
         """Create new AbsErrorLocator object.
 
         Args:
@@ -242,7 +243,7 @@ class PageDataErrors(AbsErrorLocator):
     def __init__(self,
                  filename: str,
                  path: str,
-                 metadata: Dict[str, Any]) -> None:
+                 metadata: dict[str, Any]) -> None:
         """Create new PageDataErrors object.
 
         Args:
@@ -262,12 +263,12 @@ class PageDataErrors(AbsErrorLocator):
 
         """
         pages = self.metadata["pagedata"]
-        for image_name in pages.keys():
+        for image_name in pages:
             error_result = self.find_pagedata_file(image_name)
             if error_result is not None:
                 yield error_result
 
-    def find_pagedata_file(self, image_name: str) -> Optional[str]:
+    def find_pagedata_file(self, image_name: str) -> str | None:
         """Locate pagedata file and check if exists.
 
         Args:
@@ -303,8 +304,7 @@ class CaptureDateErrors(AbsErrorLocator):
                 #   datetime object doesn't mean it's not valid per se.
                 #   It can also be a matched to a regex.
                 if DATE_REGEX.fullmatch(capture_date) is None:
-                    yield "Invalid YAML capture_date {}".format(
-                        capture_date)
+                    yield f"Invalid YAML capture_date {capture_date}"
             else:
                 yield "Invalid YAML data type for in capture_date"
 
@@ -326,7 +326,7 @@ class CaptureAgentErrors(AbsErrorLocator):
             yield potential_error
 
     @staticmethod
-    def check_capture_agent_format(capture_agent_field: Any) -> Optional[str]:
+    def check_capture_agent_format(capture_agent_field: Any) -> str | None:
         """Check the given fields matches what is expected of capture agent.
 
         Args:
@@ -338,7 +338,7 @@ class CaptureAgentErrors(AbsErrorLocator):
 
         """
         if not isinstance(capture_agent_field, str):
-            return "Invalid YAML capture_agent: {}".format(capture_agent_field)
+            return f"Invalid YAML capture_agent: {capture_agent_field}"
         return None
 
 
@@ -384,15 +384,15 @@ class FindErrorsMetadata:
                         summary_builder.add_error(error)
             except KeyError as error:
                 summary_builder.add_error(
-                    "{} is missing key, {}".format(self.filename, error)
+                    f"{self.filename} is missing key, {error}"
                 )
 
         except yaml.YAMLError as error:
             summary_builder.add_error(
-                "Unable to read {}. Reason:{}".format(self.filename, error)
+                f"Unable to read {self.filename}. Reason:{error}"
             )
         except FileNotFoundError as error:
-            summary_builder.add_error("Missing {}".format(error))
+            summary_builder.add_error(f"Missing {error}")
         return summary_builder.construct()
 
 
@@ -437,13 +437,10 @@ def find_errors_ocr(path: str) -> result.ResultSummary:
         base, ext = os.path.splitext(entry.name)
         if ext.lower() != ".xml":
             return False
-        if base.lower() == "marc":
-            return False
-
-        return True
+        return base.lower() != "marc"
 
     logger = logging.getLogger(__name__)
-    existing_xml_catalog_file: Optional[str] = None
+    existing_xml_catalog_file: str | None = None
 
     try:
         # This is because libxml2 no longer downloads xsd files automatically.
@@ -466,7 +463,7 @@ def find_errors_ocr(path: str) -> result.ResultSummary:
     summary_builder = result.SummaryDirector(source=path)
     for xml_file in filter(ocr_filter, os.scandir(path)):
         try:
-            with open(xml_file.path, "r") as file_handle:
+            with open(xml_file.path, "r", encoding="utf-8") as file_handle:
                 doc = etree.fromstring(file_handle.read().encode("utf-8"))
 
             if not alto_scheme.validate(doc):
@@ -484,24 +481,23 @@ def find_errors_ocr(path: str) -> result.ResultSummary:
         except FileNotFoundError:
             summary_builder.add_error("File missing")
         except etree.XMLSyntaxError as error:
-            summary_builder.add_error("Syntax error: {}".format(error))
+            summary_builder.add_error(f"Syntax error: {error}")
     return summary_builder.construct()
 
 
-def run_validations(validators: typing.List[validator.AbsValidator]) \
-        -> List[result.Result]:
+def run_validations(validators: list[validator.AbsValidator]) \
+        -> list[result.Result]:
     """Run validations."""
     errors = []
     for tester in validators:
         tester.validate()
-        for error in tester.results:
-            errors.append(error)
+        errors += tester.results
 
     return errors
 
 
 def run_validation(validation_test: validator.AbsValidator) \
-        -> List[result.Result]:
+        -> list[result.Result]:
     """Run validation."""
     validation_test.validate()
     return validation_test.results

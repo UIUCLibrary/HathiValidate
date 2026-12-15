@@ -1,24 +1,29 @@
 """Command line interface."""
 
-import logging
-import argparse
-
 import abc
-from importlib import metadata
-import sys
+import argparse
+import importlib.metadata
+import logging
 import os
-from typing import List, Optional
+import sys
 
-from hathi_validate import package, process, configure_logging, report, \
-    validator, manifest, result
+from hathi_validate import (
+    configure_logging,
+    manifest,
+    package,
+    process,
+    report,
+    result,
+    validator,
+)
 
 
 def get_parser() -> argparse.ArgumentParser:
     """Get argument parser."""
     parser = argparse.ArgumentParser()
     try:
-        version = metadata.version("hathiValidate")
-    except metadata.PackageNotFoundError:
+        version = importlib.metadata.version("hathiValidate")
+    except importlib.metadata.PackageNotFoundError:
         version = "dev"
     parser.add_argument(
         '--version',
@@ -54,7 +59,7 @@ def get_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(cli_args: Optional[List[str]] = None) -> None:
+def main(cli_args: list[str] | None = None) -> None:
     """Start main entry point for command line interface."""
     logger = logging.getLogger(__name__)
     logger.setLevel(logging.DEBUG)
@@ -99,7 +104,7 @@ class AbsValidation(abc.ABC):
         self.logger = logger
 
     @abc.abstractmethod
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -128,7 +133,7 @@ class ValidateMissingComponents(AbsValidation):
         if args.check_ocr:
             self.extensions.append(".xml")
 
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -138,22 +143,20 @@ class ValidateMissingComponents(AbsValidation):
             Any errors found in the validation.
 
         """
-        self.logger.debug(
-            "Looking for missing component files in {}".format(pkg))
+        self.logger.debug(f"Looking for missing component files in {pkg}")
         errors = process.run_validation(
             validator.ValidateComponents(pkg, r"^\d{8}$", *self.extensions))
         for error in errors:
             self.logger.info(error.message)
         if not errors:
-            self.logger.info(
-                "Found no missing component files in {}".format(pkg))
+            self.logger.info(f"Found no missing component files in {pkg}")
         return errors
 
 
 class ValidateMissingFiles(AbsValidation):
     """Validate missing files."""
 
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -182,7 +185,7 @@ class ValidateMissingFiles(AbsValidation):
 class ValidateExtraSubdirectories(AbsValidation):
     """Validate extra subdirectories."""
 
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -193,19 +196,18 @@ class ValidateExtraSubdirectories(AbsValidation):
 
         """
         errors = []
-        self.logger.debug("Looking for extra subdirectories in {}".format(pkg))
+        self.logger.debug(f"Looking for extra subdirectories in {pkg}")
         extra_subdirectories_errors = process.run_validation(
             validator.ValidateExtraSubdirectories(path=pkg))
         if extra_subdirectories_errors:
-            for error in extra_subdirectories_errors:
-                errors.append(error)
+            errors += extra_subdirectories_errors
         return errors
 
 
 class ValidateChecksums(AbsValidation):
     """Validate Checksums."""
 
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -221,18 +223,17 @@ class ValidateChecksums(AbsValidation):
             validator.ValidateChecksumReport(pkg, checksum_report))
         if not checksum_report_errors:
             self.logger.info(
-                "All checksums in {} successfully validated".format(
-                    checksum_report))
+                f"All checksums in {checksum_report} successfully validated"
+            )
         else:
-            for error in checksum_report_errors:
-                errors.append(error)
+            errors += checksum_report_errors
         return errors
 
 
 class ValidateMarc(AbsValidation):
     """Validate Marc."""
 
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -246,17 +247,16 @@ class ValidateMarc(AbsValidation):
         marc_file = os.path.join(pkg, "marc.xml")
         marc_errors = process.run_validation(validator.ValidateMarc(marc_file))
         if not marc_errors:
-            self.logger.info("{} successfully validated".format(marc_file))
+            self.logger.info(f"{marc_file} successfully validated")
         else:
-            for error in marc_errors:
-                errors.append(error)
+            errors += marc_errors
         return errors
 
 
 class ValidateYAML(AbsValidation):
     """Validate YML."""
 
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -272,17 +272,16 @@ class ValidateYAML(AbsValidation):
             validator.ValidateMetaYML(yaml_file=yml_file, path=pkg,
                                       required_page_data=True))
         if not meta_yml_errors:
-            self.logger.info("{} successfully validated".format(yml_file))
+            self.logger.info(f"{yml_file} successfully validated")
         else:
-            for error in meta_yml_errors:
-                errors.append(error)
+            errors += meta_yml_errors
         return errors
 
 
 class ValidateOcrFiles(AbsValidation):
     """Validate ocr files."""
 
-    def get_errors(self, pkg: str) -> List[result.Result]:
+    def get_errors(self, pkg: str) -> list[result.Result]:
         """Get the results of the validations.
 
         Args:
@@ -299,8 +298,7 @@ class ValidateOcrFiles(AbsValidation):
             if not ocr_errors:
                 self.logger.info("No validation errors found in %s", pkg)
             else:
-                for error in ocr_errors:
-                    errors.append(error)
+                errors += ocr_errors
         return errors
 
 
@@ -310,7 +308,7 @@ class ReportGenerator:
     def __init__(self,
                  args: argparse.Namespace,
                  logger: logging.Logger,
-                 checks: Optional[List[AbsValidation]] = None) -> None:
+                 checks: list[AbsValidation] | None = None) -> None:
         """Create a new report generator object.
 
         Args:
@@ -320,9 +318,9 @@ class ReportGenerator:
         """
         self._args = args
         self.logger = logger
-        self.validation_report: Optional[str] = None
-        self.manifest_report: Optional[str] = None
-        self.checks: List[AbsValidation] = checks or [
+        self.validation_report: str | None = None
+        self.manifest_report: str | None = None
+        self.checks: list[AbsValidation] = checks or [
             ValidateMissingFiles(args, logger),
             ValidateMissingComponents(args, logger),
             ValidateExtraSubdirectories(args, logger),
@@ -337,14 +335,14 @@ class ReportGenerator:
         errors = []
         batch_manifest_builder = manifest.PackageManifestDirector()
         for pkg in package.get_dirs(self._args.path):
-            self.logger.info("Creating a manifest for {}".format(pkg))
+            self.logger.info(f"Creating a manifest for {pkg}")
             package_builder = batch_manifest_builder.add_package(pkg)
 
             for _, __, files in os.walk(pkg):
                 for file_name in files:
                     package_builder.add_file(file_name)
 
-            self.logger.info("Checking {}".format(pkg))
+            self.logger.info(f"Checking {pkg}")
             for validation in self.checks:
                 errors += validation.get_errors(pkg)
 
@@ -360,7 +358,7 @@ class ReportGenerator:
 if __name__ == '__main__':
 
     if len(sys.argv) > 1 and sys.argv[1] == "--pytest":
-        import pytest  # type: ignore  # noqa
+        import pytest  # type: ignore
 
         sys.exit(pytest.main(sys.argv[2:]))
     else:

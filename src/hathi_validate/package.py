@@ -1,7 +1,7 @@
 """Package related stuff."""
 
 import os
-from typing import Iterator
+from collections.abc import Iterator
 
 
 def get_dirs(root: str) -> Iterator[str]:
