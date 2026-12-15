@@ -712,7 +712,7 @@ def call(){
                                                                                 "--mount type=volume,source=uv_cache_dir,target=${env.UV_CACHE_DIR}"
                                                                             ){
                                                                             bat(label: 'Install uv',
-                                                                                script: 'python -m venv venv && venv\\Scripts\\pip install --disable-pip-version-check uv'
+                                                                                script: 'python -m venv venv && venv\\Scripts\\pip install --disable-pip-version-check uv && venv\\Scripts\\uv python update-shell'
                                                                             )
                                                                             retry(3){
                                                                                 try{
